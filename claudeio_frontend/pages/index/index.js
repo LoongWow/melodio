@@ -146,67 +146,105 @@ onShow: function () {
   if (userId && !this.data.isLoggedIn) {
     this.setData({ isLoggedIn: true });
     this.loadGreeting(userId); // 重新加载队列和问候
-  } 
+  }
   // 若缓存已被清空（如已退出登录），重置状态
   else if (!userId && this.data.isLoggedIn) {
     this.setData({ isLoggedIn: false });
   }
+
+  // 检测排行榜添加到队列的歌曲
+  this.checkPendingQueueItems();
 },
 
-  loadGreeting: function(userId) {
-    wx.request({
-      url: `${getApp().globalData.apiBase}/greeting`,
-      data: { userId: Number(userId) },
-      success: (res) => {
-        const reply = res.data?.reply || '';
-        const songs = res.data?.songs || [];
+  // 检测从排行榜页面添加到队列的歌曲
+  checkPendingQueueItems: function () {
+    const info = wx.getStorageInfoSync();
+    const keys = info.keys || [];
+    const pendingKeys = keys.filter(k => k.startsWith('add_to_queue_'));
+    if (!pendingKeys.length) return;
 
-        // 添加 AI 问候消息
-        const greetingMsg = {
-          id: Date.now(),
-          role: 'assistant',
-          author: 'CLAUDIO',
-          content: reply
-        };
+    const now = Date.now();
+    const queue = this.data.queue || [];
+    let added = false;
 
-        const messages = [greetingMsg];
-
-        // 不再把歌曲作为单独的消息添加，只设置播放队列
-        if (songs.length) {
-          // 设置播放队列
-          const queue = songs.map(s => ({
-            id: s.id,
-            title: s.name,
-            artist: s.artist || 'Unknown'
-          }));
-
-          // 批量预加载风格
-          this.batchLoadGenres(queue);
-
-          this.setData({
-            messages,
-            queue,
-            currentTrackIndex: 0,
-            currentTrack: queue[0].title + ' - ' + queue[0].artist,
-            showPlayerView: false
-          });
-        } else {
-          this.setData({ messages });
-        }
-
-        this.scrollChatToBottom();
-      },
-      fail: () => {
-        console.log('加载问候失败');
+    pendingKeys.forEach(key => {
+      try {
+        const raw = wx.getStorageSync(key);
+        wx.removeStorageSync(key);
+        const song = JSON.parse(raw);
+        // 超过 5 分钟的丢弃
+        if (!song || now - song.timestamp > 5 * 60 * 1000) return;
+        // 去重
+        if (queue.some(q => q.id === song.id)) return;
+        queue.push({ id: song.id, title: song.title, artist: song.artist });
+        added = true;
+      } catch (e) {
+        wx.removeStorageSync(key);
       }
     });
+
+    if (added) {
+      this.setData({ queue }, () => {
+        // 如果当前没有在播放，自动播放第一首新添加的
+        if (!this.data.isPlaying && queue.length) {
+          this.loadAndPlayTrack(queue[0], 0);
+        }
+      });
+    }
+  },
+
+  loadGreeting: async function(userId) {
+    const api = require('../../utils/api.js');
+    try {
+      const res = await api.getAiGreeting(userId);
+      const reply = res.reply || '';
+      const songs = res.songs || [];
+
+      // 添加 AI 问候消息
+      const greetingMsg = {
+        id: Date.now(),
+        role: 'assistant',
+        author: 'CLAUDIO',
+        content: reply
+      };
+
+      const messages = [greetingMsg];
+
+      // 不再把歌曲作为单独的消息添加，只设置播放队列
+      if (songs.length) {
+        // 设置播放队列
+        const queue = songs.map(s => ({
+          id: s.id,
+          title: s.name,
+          artist: s.artist || 'Unknown'
+        }));
+
+        // 批量预加载风格
+        this.batchLoadGenres(queue);
+
+        this.setData({
+          messages,
+          queue,
+          currentTrackIndex: 0,
+          currentTrack: queue[0].title + ' - ' + queue[0].artist,
+          showPlayerView: false
+        });
+      } else {
+        this.setData({ messages });
+      }
+
+      this.scrollChatToBottom();
+    } catch (error) {
+      console.error('加载问候失败:', error);
+    }
   },
 
   onChatInput: function (e) {
     this.setData({ chatInput: e.detail.value });
   },
 
-  sendChat: function () {
+  sendChat: async function () {
+    const api = require('../../utils/api.js');
     const message = (this.data.chatInput || '').trim();
     if (!message) return;
     const userId = wx.getStorageSync('music_userId');
@@ -216,29 +254,25 @@ onShow: function () {
     }
     const userMsg = { id: Date.now(), role: 'user', author: 'YOU', content: message };
     // 1. 发送前：追加用户消息，开启 AI 思考状态并滚动到底部
-    this.setData({ 
-      messages: [...this.data.messages, userMsg], 
+    this.setData({
+      messages: [...this.data.messages, userMsg],
       chatInput: '',
-      isAiThinking: true 
+      isAiThinking: true
     }, () => {
       this.scrollChatToBottom();
     });
 
-    wx.request({
-      url: `${getApp().globalData.apiBase}/chat`,
-      method: 'POST',
-      header: { 'Content-Type': 'application/json' },
-      data: { message, userId: Number(userId) },
-      success: (res) => {
-        // 2. 请求返回：首要任务是关闭 AI 思考状态
-        this.setData({ isAiThinking: false });
-        
-        const reply = res.data?.reply || '';
-        const songs = res.data?.songs || [];
-        const songId = res.data?.songId;
-        const action = res.data?.action;
-        const newUserId = res.data?.newUserId;
-        const newNickname = res.data?.newNickname;
+    try {
+      const res = await api.aiChat(message, userId);
+      // 2. 请求返回：首要任务是关闭 AI 思考状态
+      this.setData({ isAiThinking: false });
+
+      const reply = res.reply || '';
+      const songs = res.songs || [];
+      const songId = res.songId;
+      const action = res.action;
+      const newUserId = res.newUserId;
+      const newNickname = res.newNickname;
 
         // ========== 播放控制指令处理 ==========
 
@@ -442,15 +476,12 @@ onShow: function () {
             this.loadAndPlayById(songId);
           }
         }
-      },
-      fail: () => {
-        // 3. 请求失败：兜底关闭状态
-        this.setData({ isAiThinking: false });
-        wx.showToast({ title: '对话失败', icon: 'none' });
-      }
-    });
-
-
+    } catch (error) {
+      // 3. 请求失败：兜底关闭状态
+      this.setData({ isAiThinking: false });
+      console.error('对话失败:', error);
+      wx.showToast({ title: '对话失败', icon: 'none' });
+    }
   },
 
 // 控制聊天视图滚动逻辑
@@ -484,14 +515,18 @@ onShow: function () {
     if (idx !== this.data.currentLyricIndex) { this.setData({ currentLyricIndex: idx }); this.beat = 1; }
   },
 
-  loadLyric: function (songId) {
-    const apiBase = getApp().globalData.apiBase;
-    wx.request({ url: `${apiBase}/lyric/new`, data: { id: songId }, success: (res) => {
-      const yrc = res.data && res.data.yrc && res.data.yrc.lyric;
-      const lrc = res.data && res.data.lrc && res.data.lrc.lyric;
+  loadLyric: async function (songId) {
+    const api = require('../../utils/api.js');
+    try {
+      const res = await api.getLyric(songId);
+      const yrc = res.yrc && res.yrc.lyric;
+      const lrc = res.lrc && res.lrc.lyric;
       const lines = this.parseLrc(lrc) || this.parseLyric(yrc) || [];
       this.setData({ lyricLines: lines, currentLyricIndex: -1 });
-    }, fail: () => this.setData({ lyricLines: [], currentLyricIndex: -1 }) });
+    } catch (error) {
+      console.error('加载歌词失败:', error);
+      this.setData({ lyricLines: [], currentLyricIndex: -1 });
+    }
   },
 
   parseLyric: function (yrc) {
@@ -537,9 +572,9 @@ onShow: function () {
     return lines.length ? lines : null;
   },
 
-  loadAndPlayTrack: function (track, index) {
+  loadAndPlayTrack: async function (track, index) {
     if (!track) return;
-    const apiBase = getApp().globalData.apiBase;
+    const api = require('../../utils/api.js');
     const userId = wx.getStorageSync('music_userId');
     console.log('准备播放队列歌曲', track);
 
@@ -555,47 +590,42 @@ onShow: function () {
       this.fetchGenreAsync(track.id, track.title, track.artist);
     }
 
-    wx.request({
-      url: `${apiBase}/play-url`,
-      data: { songId: track.id, userId },
-      timeout: 30000, // 设置 30 秒超时（加载大文件需要更长时间）
-      success: (res) => {
-        const url = res.data && res.data.url;
-        if (!url) {
-          wx.showToast({ title: '无版权或无法播放', icon: 'none' });
-          return;
-        }
-
-        console.log('播放 URL 获取成功:', url.substring(0, 80) + '...');
-
-        this.setData({
-          currentTrackIndex: index,
-          currentTrack: track.title + ' - ' + track.artist,
-          currentSong: {
-            id: track.id,
-            name: track.title,
-            artist: track.artist
-          }
-        });
-
-        // 设置音频源
-        this.audio.src = url;
-
-        // 添加播放前的日志
-        console.log('开始播放音乐，文件大小预计:', res.data.size || '未知');
-
-        this.audio.play();
-        this.loadLyric(track.id);
-      },
-      fail: (err) => {
-        console.error('获取播放 URL 失败:', err);
-        wx.showToast({
-          title: '获取播放链接失败，请重试',
-          icon: 'none',
-          duration: 2000
-        });
+    try {
+      const res = await api.getPlayUrl(track.id, userId);
+      const url = res.url;
+      if (!url) {
+        wx.showToast({ title: '无版权或无法播放', icon: 'none' });
+        return;
       }
-    });
+
+      console.log('播放 URL 获取成功:', url.substring(0, 80) + '...');
+
+      this.setData({
+        currentTrackIndex: index,
+        currentTrack: track.title + ' - ' + track.artist,
+        currentSong: {
+          id: track.id,
+          name: track.title,
+          artist: track.artist
+        }
+      });
+
+      // 设置音频源
+      this.audio.src = url;
+
+      // 添加播放前的日志
+      console.log('开始播放音乐');
+
+      this.audio.play();
+      this.loadLyric(track.id);
+    } catch (error) {
+      console.error('获取播放 URL 失败:', error);
+      wx.showToast({
+        title: '获取播放链接失败，请重试',
+        icon: 'none',
+        duration: 2000
+      });
+    }
   },
 
   loadAndPlayById: function (songId) {
@@ -611,7 +641,7 @@ onShow: function () {
     console.log('播放开始记录', this.data.currentSong);
   },
 
-  recordPlayCompletion: function(completed) {
+  recordPlayCompletion: async function(completed) {
     if (!this.data.playStartTime || !this.data.currentSong) {
       return;
     }
@@ -625,34 +655,30 @@ onShow: function () {
       return;
     }
 
-    const apiBase = getApp().globalData.apiBase;
-    wx.request({
-      url: `${apiBase}/play-history`,
-      method: 'POST',
-      data: {
+    const api = require('../../utils/api.js');
+    try {
+      await api.recordPlayHistory({
         userId: Number(userId),
         songId: this.data.currentSong.id,
         songName: this.data.currentSong.name,
         artist: this.data.currentSong.artist,
         duration: duration,
         completed: completed
-      },
-      success: (res) => {
-        console.log('播放记录已保存', res.data, this.data.currentSong);
-        
-        // 播放记录保存成功后，处理状态
-        // 如果用户正好正开着抽屉并且停留在历史记录页，直接静默刷新列表
-        if (this.data.showPlayerView && this.data.playerTab === 1) {
-          this.fetchPlayHistory();
-        } else {
-          // 否则只需将标志位重置，等用户下次滑动过去时就会自动获取最新数据
-          this.setData({ isHistoryLoaded: false });
-        }
-      },
-      fail: (err) => {
-        console.error('播放记录保存失败', err);
+      });
+
+      console.log('播放记录已保存', this.data.currentSong);
+
+      // 播放记录保存成功后，处理状态
+      // 如果用户正好正开着抽屉并且停留在历史记录页，直接静默刷新列表
+      if (this.data.showPlayerView && this.data.playerTab === 1) {
+        this.fetchPlayHistory();
+      } else {
+        // 否则只需将标志位重置，等用户下次滑动过去时就会自动获取最新数据
+        this.setData({ isHistoryLoaded: false });
       }
-    });
+    } catch (error) {
+      console.error('播放记录保存失败', error);
+    }
 
     this.setData({ playStartTime: null });
   },
@@ -685,6 +711,12 @@ onShow: function () {
         isHistoryLoaded: false
       });
     }, 410);
+  },
+
+  // 跳转到排行榜页面
+  goToRank: function () {
+    this.setData({ showPlayerView: false });
+    wx.navigateTo({ url: '/pages/rank/rank' });
   },
 
   // 打开歌词/播放器抽屉的方法
@@ -799,76 +831,62 @@ tapQueueItem: function (e) {
   /**
    * 异步获取歌曲风格
    */
-  fetchGenreAsync: function(songId, songName, artist) {
-    const apiBase = getApp().globalData.apiBase;
+  fetchGenreAsync: async function(songId, songName, artist) {
+    const api = require('../../utils/api.js');
 
-    wx.request({
-      url: `${apiBase}/genre`,
-      data: {
-        songId: songId,
-        songName: songName,
-        artist: artist
-      },
-      success: (res) => {
-        if (res.data && res.data.genre) {
-          const genre = res.data.genre;
-          console.log('获取到风格:', genre, '来源:', res.data.source);
+    try {
+      const res = await api.getSongGenre(songId, songName, artist);
+      if (res && res.genre) {
+        const genre = res.genre;
+        console.log('获取到风格:', genre, '来源:', res.source);
 
-          // 更新缓存
-          const genreCache = this.data.genreCache;
-          genreCache[songId] = genre;
-          this.setData({ genreCache });
+        // 更新缓存
+        const genreCache = this.data.genreCache;
+        genreCache[songId] = genre;
+        this.setData({ genreCache });
 
-          // 保存到本地存储
-          wx.setStorageSync('genre_cache', genreCache);
+        // 保存到本地存储
+        wx.setStorageSync('genre_cache', genreCache);
 
-          // 如果当前正在播放这首歌，切换风格
-          if (this.data.currentSong && this.data.currentSong.id === songId) {
-            this.switchGenre(genre);
-          }
+        // 如果当前正在播放这首歌，切换风格
+        if (this.data.currentSong && this.data.currentSong.id === songId) {
+          this.switchGenre(genre);
         }
-      },
-      fail: (err) => {
-        console.error('获取风格失败:', err);
       }
-    });
+    } catch (error) {
+      console.error('获取风格失败:', error);
+    }
   },
 
   /**
    * 批量预加载播放队列风格
    */
-  batchLoadGenres: function(songs) {
+  batchLoadGenres: async function(songs) {
     if (!songs || songs.length === 0) return;
 
-    const apiBase = getApp().globalData.apiBase;
+    const api = require('../../utils/api.js');
     const songsData = songs.map(s => ({
       id: s.id,
       name: s.title || s.name,
       artist: s.artist
     }));
 
-    wx.request({
-      url: `${apiBase}/genres/batch`,
-      method: 'POST',
-      header: { 'Content-Type': 'application/json' },
-      data: songsData,
-      success: (res) => {
-        if (res.data) {
-          console.log('批量加载风格成功:', res.data);
+    try {
+      const res = await api.getBatchGenres(songsData);
+      if (res) {
+        console.log('批量加载风格成功:', res);
 
-          // 更新缓存
-          const genreCache = this.data.genreCache;
-          Object.assign(genreCache, res.data);
-          this.setData({ genreCache });
+        // 更新缓存
+        const genreCache = this.data.genreCache;
+        Object.assign(genreCache, res);
+        this.setData({ genreCache });
 
-          // 保存到本地存储
-          wx.setStorageSync('genre_cache', genreCache);
-        }
-      },
-      fail: (err) => {
-        console.error('批量加载风格失败:', err);
+        // 保存到本地存储
+        wx.setStorageSync('genre_cache', genreCache);
       }
-    });
+    } catch (error) {
+      console.error('批量加载风格失败:', error);
+    }
   },
 
   // 输入框获取焦点（键盘弹起）
@@ -927,26 +945,22 @@ onPlayerSwiperChange: function(e) {
 },
 
   // 获取历史记录 API 请求
-  fetchPlayHistory: function() {
+  fetchPlayHistory: async function() {
     const userId = wx.getStorageSync('music_userId');
     if (!userId) return;
 
-    const apiBase = getApp().globalData.apiBase;
-    wx.request({
-      url: `${apiBase}/play-history?userId=${userId}`,
-      method: 'GET',
-      success: (res) => {
-        if (res.data) {
-          this.setData({ 
-            playHistory: res.data,
-            isHistoryLoaded: true 
-          });
-        }
-      },
-      fail: (err) => {
-        console.error('获取历史记录失败', err);
+    const api = require('../../utils/api.js');
+    try {
+      const res = await api.getPlayHistory(userId);
+      if (res) {
+        this.setData({
+          playHistory: res,
+          isHistoryLoaded: true
+        });
       }
-    });
+    } catch (error) {
+      console.error('获取历史记录失败', error);
+    }
   },
 
   // 点击历史记录播放

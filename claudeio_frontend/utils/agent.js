@@ -1,13 +1,12 @@
 /**
  * utils/agent.js
- * AI 意图识别与对话执行引擎
+ * AI 意图识别与对话执行引擎 - 适配 MS_Melodio 后端
  *
- * 纯本地实现，无需后端。
- * parseIntent() 解析用户输入的意图，
- * executeIntent() 根据意图调用 netease.js 执行操作。
+ * 使用 MS_Melodio 后端的 AI 服务进行意图识别和音乐推荐
  */
 
 const netease = require('./netease.js')
+const api = require('./api.js')
 const { generateId } = require('./format.js')
 
 // ====================  意图类型常量  ====================
@@ -39,10 +38,10 @@ const SLASH_COMMANDS = {
   '/help': { intent: Intent.UNKNOWN, action: 'help' },
 }
 
-// ====================  关键词词典  ====================
+// ====================  关键词词典（本地快速识别）  ====================
 
 const MOOD_KEYWORDS = {
-  happy: ['开心', '欢快', '快乐', '高兴', '愉快', 'happy', 'upbeat', ' cheerful'],
+  happy: ['开心', '欢快', '快乐', '高兴', '愉快', 'happy', 'upbeat', 'cheerful'],
   sad: ['悲伤', '难过', '伤心', '忧郁', 'sad', 'blue', 'melancholy'],
   calm: ['平静', '安静', '舒缓', '放松', '轻柔', 'calm', 'peaceful', 'relax'],
   energetic: ['动感', '活力', '激情', '热烈', 'energetic', 'intense'],
@@ -67,14 +66,14 @@ const CONTROL_KEYWORDS = {
   prev: ['上一首', '前一首', '上一曲', 'prev', 'previous'],
   loop: ['单曲循环', '循环', 'loop', 'repeat'],
   shuffle: ['随机播放', '打乱', 'shuffle', 'random'],
-  volume_up: ['调大音量', '声音大点', ' louder'],
+  volume_up: ['调大音量', '声音大点', 'louder'],
   volume_down: ['调小音量', '声音小点', 'quieter'],
 }
 
 // ====================  核心函数  ====================
 
 /**
- * 解析用户输入，返回意图对象
+ * 解析用户输入，返回意图对象（本地快速识别）
  * @param {string} input - 用户原始输入
  * @returns {{ intent: string, params: Object, rawInput: string }}
  */
@@ -195,21 +194,69 @@ function generateAIResponse(intent, params) {
 }
 
 /**
- * 执行意图，返回执行结果
+ * 执行意图（优先使用 MS_Melodio AI 服务）
  * @param {{ intent, params }} parsed - parseIntent 返回的意图对象
  * @param {Object} appGlobalData - getApp().globalData
+ * @param {boolean} useAI - 是否使用后端 AI 服务（默认 true）
  * @returns {Promise<{ type: string, songs?: Array, message?: string }>}
  */
-async function executeIntent(parsed, appGlobalData) {
+async function executeIntent(parsed, appGlobalData, useAI = true) {
   const { intent, params } = parsed
 
+  // 播放控制直接本地处理
+  if (intent === Intent.CONTROL) {
+    const player = require('./player.js')
+    switch (params.action) {
+      case 'pause':
+        player.pause()
+        return { type: 'control', action: 'paused', aiMessage: '已暂停' }
+      case 'play':
+        player.resume()
+        return { type: 'control', action: 'playing', aiMessage: '继续播放' }
+      case 'next':
+        player.skipToNext()
+        return { type: 'control', action: 'next', aiMessage: '正在播放下一首...' }
+      case 'prev':
+        player.skipToPrev()
+        return { type: 'control', action: 'prev', aiMessage: '正在播放上一首...' }
+      case 'loop':
+        player.setPlayMode('single')
+        return { type: 'control', action: 'loop', aiMessage: '已开启单曲循环' }
+      case 'shuffle':
+        player.setPlayMode('random')
+        return { type: 'control', action: 'shuffle', aiMessage: '已开启随机播放' }
+      default:
+        return { type: 'control', action: 'done', aiMessage: '已执行' }
+    }
+  }
+
+  // 对于音乐推荐/搜索，优先使用后端 AI 服务
+  if (useAI && intent !== Intent.UNKNOWN) {
+    try {
+      const userId = api.getUserId()
+      const aiResult = await api.aiChat(params.rawInput || params.keywords, userId)
+
+      // AI 服务返回格式: { reply: "...", songs: [...], intentType: "..." }
+      if (aiResult && aiResult.songs && aiResult.songs.length > 0) {
+        return {
+          type: 'songs',
+          songs: aiResult.songs.slice(0, 5),
+          aiMessage: aiResult.reply || generateAIResponse(intent, params)
+        }
+      }
+    } catch (error) {
+      console.error('[agent] AI 服务调用失败，fallback 到本地处理:', error)
+      // 继续执行本地逻辑
+    }
+  }
+
+  // Fallback: 本地处理逻辑
   switch (intent) {
     case Intent.PLAY_SONG: {
       const songs = await netease.searchSongs(params.keywords)
       if (!songs.length) {
         return { type: 'error', message: `没有找到与「${params.keywords}」相关的歌曲，换个关键词试试？` }
       }
-      // 只取前 3 首
       return { type: 'songs', songs: songs.slice(0, 3), aiMessage: generateAIResponse(intent, params) }
     }
 
@@ -247,32 +294,6 @@ async function executeIntent(parsed, appGlobalData) {
       const songs = await netease.searchSongs('华语流行')
       const shuffled = songs.sort(() => Math.random() - 0.5)
       return { type: 'songs', songs: shuffled.slice(0, 1), aiMessage: generateAIResponse(intent, params) }
-    }
-
-    case Intent.CONTROL: {
-      const player = require('./player.js')
-      switch (params.action) {
-        case 'pause':
-          player.pause()
-          return { type: 'control', action: 'paused', aiMessage: '已暂停' }
-        case 'play':
-          player.resume()
-          return { type: 'control', action: 'playing', aiMessage: '继续播放' }
-        case 'next':
-          player.skipToNext()
-          return { type: 'control', action: 'next', aiMessage: '正在播放下一首...' }
-        case 'prev':
-          player.skipToPrev()
-          return { type: 'control', action: 'prev', aiMessage: '正在播放上一首...' }
-        case 'loop':
-          player.setPlayMode('single')
-          return { type: 'control', action: 'loop', aiMessage: '已开启单曲循环' }
-        case 'shuffle':
-          player.setPlayMode('random')
-          return { type: 'control', action: 'shuffle', aiMessage: '已开启随机播放' }
-        default:
-          return { type: 'control', action: 'done', aiMessage: '已执行' }
-      }
     }
 
     default:

@@ -1,8 +1,9 @@
 const app = getApp()
+const api = require('../../utils/api.js')
 
 Page({
   data: {
-    // 登录方式: 
+    // 登录方式:
     loginMethod: 'qrcode',
 
     // 手动登录字段
@@ -40,7 +41,7 @@ Page({
   switchLoginMethod(e) {
     const method = e.currentTarget.dataset.value
     console.log('切换登录方式:', method)
-    
+
     this.setData({
       loginMethod: method,
       loading: false,
@@ -69,7 +70,7 @@ Page({
   },
 
   // ============ 手动登录/注册 ============
-  submit() {
+  async submit() {
     const { account, password, cookie, mode } = this.data
 
     if (!cookie.trim()) {
@@ -85,51 +86,47 @@ Page({
 
     this.setData({ loading: true })
 
-    wx.request({
-      url: `${app.globalData.apiBase}/${mode === 'register' ? 'register' : 'login'}`,
-      method: 'POST',
-      header: {
-        'Content-Type': 'application/json'
-      },
-      data: { account, password, cookie },
-      success: res => {
-        console.log('后端响应:', res.data)
-        const userId = res.data?.userId
+    try {
+      const result = mode === 'register'
+        ? await api.register(account, password, cookie)
+        : await api.login(account, password, cookie)
 
-        if (userId) {
-          // 保存用户 ID 和 Cookie
-          wx.setStorageSync('music_userId', userId)
-          wx.setStorageSync('netease_cookie', cookie)
-          wx.setStorageSync('netease_cookie_timestamp', Date.now())
+      console.log('后端响应:', result)
+      const userId = result.userId
 
-          app.globalData.isLoggedIn = true
+      if (userId) {
+        // 保存用户 ID 和 Cookie
+        wx.setStorageSync('music_userId', userId)
+        wx.setStorageSync('netease_cookie', cookie)
+        wx.setStorageSync('netease_cookie_timestamp', Date.now())
 
-          wx.showToast({
-            title: mode === 'register' ? '注册成功' : '登录成功',
-            icon: 'success'
-          })
+        app.globalData.isLoggedIn = true
 
-          setTimeout(() => {
-            wx.navigateBack({ delta: 1 })
-          }, 500)
-        } else {
-          wx.showModal({
-            title: mode === 'register' ? '注册失败' : '登录失败',
-            content: res.data?.message || 'Cookie 验证失败',
-            showCancel: false
-          })
-        }
-      },
-      fail: err => {
-        console.error('请求失败:', err)
+        wx.showToast({
+          title: mode === 'register' ? '注册成功' : '登录成功',
+          icon: 'success'
+        })
+
+        setTimeout(() => {
+          wx.navigateBack({ delta: 1 })
+        }, 500)
+      } else {
         wx.showModal({
-          title: '请求失败',
-          content: err?.errMsg || '网络错误',
+          title: mode === 'register' ? '注册失败' : '登录失败',
+          content: result.message || 'Cookie 验证失败',
           showCancel: false
         })
-      },
-      complete: () => this.setData({ loading: false }),
-    })
+      }
+    } catch (error) {
+      console.error('请求失败:', error)
+      wx.showModal({
+        title: '请求失败',
+        content: error.message || '网络错误',
+        showCancel: false
+      })
+    } finally {
+      this.setData({ loading: false })
+    }
   },
 
   // ============ Cookie 自动刷新 ============
@@ -176,19 +173,10 @@ Page({
     }
 
     try {
-      const res = await new Promise((resolve, reject) => {
-        wx.request({
-          url: `${app.globalData.apiBase}/cookie-status`,
-          method: 'GET',
-          data: { cookie },
-          success: resolve,
-          fail: reject
-        })
-      })
+      const result = await api.checkCookieStatus(cookie)
+      console.log('Cookie 状态检查结果:', result)
 
-      console.log('Cookie 状态检查结果:', res.data)
-
-      if (res.data.valid) {
+      if (result.valid) {
         console.log('Cookie 有效 ✅')
         // 更新检查时间戳
         wx.setStorageSync('netease_cookie_last_check', Date.now())
@@ -260,39 +248,25 @@ Page({
 
     try {
       // Step 1: 获取二维码 Key
-      const keyRes = await new Promise((resolve, reject) => {
-        wx.request({
-          url: `${app.globalData.apiBase}/qr-key`,
-          method: 'GET',
-          success: resolve,
-          fail: reject
-        })
-      })
+      const keyRes = await api.generateQrKey()
 
-      if (!keyRes.data.success) {
-        throw new Error(keyRes.data.errorMessage || '获取二维码 Key 失败')
+      if (!keyRes.success) {
+        throw new Error(keyRes.errorMessage || '获取二维码 Key 失败')
       }
 
-      const qrKey = keyRes.data.unikey
+      const qrKey = keyRes.unikey
 
       // Step 2: 生成二维码图片
-      const imgRes = await new Promise((resolve, reject) => {
-        wx.request({
-          url: `${app.globalData.apiBase}/qr-create?key=${qrKey}`,
-          method: 'GET',
-          success: resolve,
-          fail: reject
-        })
-      })
+      const imgRes = await api.createQrImage(qrKey)
 
-      if (!imgRes.data.success) {
-        throw new Error(imgRes.data.errorMessage || '生成二维码失败')
+      if (!imgRes.success) {
+        throw new Error(imgRes.errorMessage || '生成二维码失败')
       }
 
       // 显示二维码
       this.setData({
         qrCodeKey: qrKey,
-        qrCodeImg: imgRes.data.qrimg,
+        qrCodeImg: imgRes.qrimg,
         qrCodeStatus: '请使用网易云音乐 APP 扫码'
       })
 
@@ -320,16 +294,9 @@ Page({
 
     const checkStatus = async () => {
       try {
-        const res = await new Promise((resolve, reject) => {
-          wx.request({
-            url: `${app.globalData.apiBase}/qr-check?key=${this.data.qrCodeKey}`,
-            method: 'GET',
-            success: resolve,
-            fail: reject
-          })
-        })
+        const res = await api.checkQrStatus(this.data.qrCodeKey)
 
-        const { code, message, cookie } = res.data
+        const { code, message, cookie } = res
 
         switch (code) {
           case 800:
@@ -405,20 +372,13 @@ Page({
 
     try {
       // 调用后端完成登录（自动注册/更新用户）
-      const res = await new Promise((resolve, reject) => {
-        wx.request({
-          url: `${app.globalData.apiBase}/qr-login?cookie=${encodeURIComponent(cookie)}`,
-          method: 'POST',
-          success: resolve,
-          fail: reject
-        })
-      })
+      const result = await api.completeQrLogin(cookie)
 
       wx.hideLoading()
 
-      if (res.statusCode === 200 && res.data.userId) {
+      if (result.userId) {
         // 登录成功
-        const { userId, nickname } = res.data
+        const { userId, nickname } = result
 
         // 保存登录信息
         wx.setStorageSync('netease_cookie', cookie)
@@ -449,7 +409,7 @@ Page({
         // 登录失败
         wx.showModal({
           title: '登录失败',
-          content: res.data.message || '请重试',
+          content: result.message || '请重试',
           showCancel: false
         })
       }
@@ -459,7 +419,7 @@ Page({
       console.error('二维码登录失败:', error)
       wx.showModal({
         title: '登录失败',
-        content: '网络错误，请重试',
+        content: error.message || '网络错误，请重试',
         showCancel: false
       })
     }

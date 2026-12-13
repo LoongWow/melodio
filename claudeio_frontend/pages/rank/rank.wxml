@@ -1,0 +1,86 @@
+<view class="page-wrapper dark">
+  <view class="glow-wrapper">
+    <view class="container">
+      <view class="content">
+
+        <!-- 头部 -->
+        <view class="header">
+          <view class="logo-section">
+            <text class="back-btn" bindtap="goBack">←</text>
+            <text class="logo-text">RANK</text>
+          </view>
+        </view>
+
+        <view class="divider"></view>
+
+        <!-- 榜单切换 -->
+        <view class="rank-tabs">
+          <view class="tab-item {{currentTab === 'hot' ? 'active' : ''}}" bindtap="switchTab" data-tab="hot">
+            <text class="tab-text">热歌榜</text>
+          </view>
+          <view class="tab-item {{currentTab === 'new' ? 'active' : ''}}" bindtap="switchTab" data-tab="new">
+            <text class="tab-text">新歌榜</text>
+          </view>
+          <view class="tab-item {{currentTab === 'rising' ? 'active' : ''}}" bindtap="switchTab" data-tab="rising">
+            <text class="tab-text">飙升榜</text>
+          </view>
+        </view>
+
+        <view class="divider"></view>
+
+        <!-- 榜单说明 -->
+        <view class="rank-info">
+          <view class="info-left">
+            <view class="dot green-dot"></view>
+            <text>{{tabDesc}}</text>
+          </view>
+          <view class="info-right">
+            <text class="real-time-text">REAL-TIME</text>
+            <text class="refresh-btn {{isRefreshing ? 'refreshing' : ''}}" bindtap="refreshRank">⟳</text>
+          </view>
+        </view>
+
+        <view class="divider"></view>
+
+        <!-- 加载状态 -->
+        <view class="loading-section" wx:if="{{isLoading}}">
+          <view class="typing-indicator">
+            <view class="typing-dot"></view>
+            <view class="typing-dot dot2"></view>
+            <view class="typing-dot dot3"></view>
+          </view>
+          <text class="loading-text">LOADING RANK DATA...</text>
+        </view>
+
+        <!-- 榜单列表 -->
+        <scroll-view class="rank-list" scroll-y wx:else>
+          <view class="empty-hint" wx:if="{{rankList.length === 0}}">
+            暂无排行数据
+          </view>
+          <view class="rank-item" wx:for="{{rankList}}" wx:key="songId" bindtap="playSong" data-item="{{item}}">
+            <view class="rank-number {{index < 3 ? 'rank-' + (index + 1) : ''}}">
+              <text wx:if="{{index < 3}}" class="rank-icon">★</text>
+              <text wx:else>{{index + 1}}</text>
+            </view>
+            <view class="song-info">
+              <text class="song-name">{{item.songName}}</text>
+              <text class="song-artist">{{item.artist}}</text>
+            </view>
+            <view class="play-count">
+              <text class="count-number">{{item.playCountText}}</text>
+              <text class="count-label">PLAYS</text>
+            </view>
+            <view class="play-btn">▷</view>
+          </view>
+        </scroll-view>
+
+        <!-- 底部 -->
+        <view class="footer">
+          <text>MELODIO FM.</text>
+          <text>CONNECTED.</text>
+        </view>
+
+      </view>
+    </view>
+  </view>
+</view>

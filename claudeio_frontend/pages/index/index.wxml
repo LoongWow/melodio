@@ -22,8 +22,8 @@
     <!-- 时钟区域 -->
     <view class="middle-section {{isTyping ? 'collapsed' : ''}}">
 
-      <view class="clock-section">
-        <canvas id="clockCanvas" type="2d" class="clock-canvas"></canvas>
+      <view class="clock-section {{isTyping ? 'clock-hidden' : ''}}">
+        <canvas id="clockCanvas" type="2d" class="clock-canvas {{isTyping ? 'canvas-hide' : ''}}"></canvas>
         <view class="date">{{dayOfWeek}}</view>
         <view class="full-date">{{fullDate}}</view>
         <view class="on-air">
@@ -177,6 +177,7 @@
         <view class="player-tabs">
           <text class="tab {{playerTab === 0 ? 'active' : ''}}" bindtap="switchPlayerTab" data-tab="0">LYRICS</text>
           <text class="tab {{playerTab === 1 ? 'active' : ''}}" bindtap="switchPlayerTab" data-tab="1">HISTORY</text>
+          <text class="tab {{playerTab === 2 ? 'active' : ''}}" bindtap="switchPlayerTab" data-tab="2">RANK</text>
         </view>
         <view class="drawer-close-btn" bindtap="closePlayerView">▼</view>
       </view>
@@ -205,11 +206,11 @@
         <swiper-item>
           <scroll-view class="history-view" scroll-y>
             <view wx:if="{{playHistory.length === 0}}" class="empty-hint">暂无播放记录</view>
-            <view 
-              class="queue-item" 
-              wx:for="{{playHistory}}" 
-              wx:key="id" 
-              bindtap="playHistoryItem" 
+            <view
+              class="queue-item"
+              wx:for="{{playHistory}}"
+              wx:key="id"
+              bindtap="playHistoryItem"
               data-item="{{item}}"
             >
               <view class="queue-left">
@@ -219,6 +220,17 @@
               <text class="queue-artist">{{item.artist}}</text>
             </view>
           </scroll-view>
+        </swiper-item>
+
+        <swiper-item>
+          <view class="rank-hint-view">
+            <view class="rank-hint-icon">★</view>
+            <text class="rank-hint-title">HOT CHART</text>
+            <text class="rank-hint-desc">查看全站热门排行榜</text>
+            <view class="rank-hint-btn" bindtap="goToRank">
+              <text>进入排行榜 →</text>
+            </view>
+          </view>
         </swiper-item>
 
       </swiper>

@@ -18,10 +18,29 @@
   overflow: visible;
 }
 
+/* 添加一个静态的基础光晕层，防止旋转时出现暗角 */
+.glow-wrapper::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(255, 0, 234, 0.2),
+    rgba(0, 212, 255, 0.2),
+    rgba(138, 43, 226, 0.2),
+    transparent 60%
+  );
+  pointer-events: none;
+  z-index: 0;
+}
+
 .container {
   width: 100%;
   height: 100%;
-  background: #1a1f2e;
+  background: #1a1f2e; /* 改回原来的暗色 */
   border: 1px solid rgba(255, 255, 255, 0.15);
   position: relative;
   overflow: hidden;
@@ -34,18 +53,28 @@
 .container::after {
   content: "";
   position: absolute;
-  inset: -150px;
-  background: conic-gradient(from 0deg, #ff00ea, #00d4ff, #8a2be2, #00d4ff, #ff00ea);
+  width: 900vmax;  /* 从500vmax增加到900vmax */
+  height: 900vmax;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  /* 增加更多的颜色过渡点，让渐变更平滑 */
+  background: conic-gradient(
+    from 0deg,
+    #ff00ea, #00d4ff, #8a2be2, #00d4ff, #ff00ea,
+    #00d4ff, #8a2be2, #00d4ff, #ff00ea
+  );
   filter: blur(80px);
-  opacity: 0.35;
+  opacity: 0.6;  /* 从0.5提高到0.6 */
   z-index: -1;
   animation: rotateGlow 12s linear infinite;
   pointer-events: none;
+  will-change: transform;
 }
 
 @keyframes rotateGlow {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
 }
 
 /* 复原点阵背景图案 */
@@ -140,6 +169,16 @@
 
 .logout-btn:active {
   background: rgba(255, 68, 68, 0.12);
+}
+
+.rank-btn {
+  background: rgba(0, 212, 255, 0.04);
+  border-color: rgba(0, 212, 255, 0.2);
+  color: #00d4ff;
+}
+
+.rank-btn:active {
+  background: rgba(0, 212, 255, 0.12);
 }
 
 .footer {

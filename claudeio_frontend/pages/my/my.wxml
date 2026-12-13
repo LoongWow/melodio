@@ -10,6 +10,9 @@
          </view>
 
          <view class="action-section">
+            <view class="action-btn rank-btn" bindtap="goToRank">
+               <text>🎵 排行榜</text>
+            </view>
             <view class="action-btn" bindtap="handleUpdateCookies">
                <text>更新 COOKIES</text>
             </view>

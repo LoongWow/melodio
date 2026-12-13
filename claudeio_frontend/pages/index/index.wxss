@@ -26,11 +26,30 @@
   overflow: visible;
 }
 
+/* 添加一个静态的基础光晕层，防止旋转时出现暗角 */
+.glow-wrapper::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(255, 0, 234, 0.2),
+    rgba(0, 212, 255, 0.2),
+    rgba(138, 43, 226, 0.2),
+    transparent 60%
+  );
+  pointer-events: none;
+  z-index: 0;
+}
+
 /* Very thin, almost invisible white border line */
 .container {
   width: 100%;
   height: 100%;
-  background: #1a1f2e; /* Base interior color - 提升亮度 */
+  background: #1a1f2e; /* 改回原来的暗色 */
   border: 1px solid rgba(255, 255, 255, 0.15); /* 增强边框亮度 */
   border-radius: 0;
   position: relative;
@@ -44,17 +63,38 @@
   --genre-secondary: #00d4ff;
   --genre-accent: #8a2be2;
   --genre-blur: 80px;
-  --genre-opacity: 0.35;
+  --genre-opacity: 0.6;  /* 从0.5提高到0.6 */
   --genre-animation-speed: 12s;
+}
+
+/* Background Dot Pattern */
+.container::before {
+  content: "";
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.2) 1px, transparent 1px);
+  background-size: 12px 12px;
+  background-position: 0 0;
+  pointer-events: none;
+  z-index: 0;
 }
 
 /* Internal Dynamic Rotating Atmosphere Light */
 .container::after {
   content: "";
   position: absolute;
-  inset: -150px;
+  width: 900vmax;  /* 从500vmax增加到900vmax */
+  height: 900vmax;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  /* 增加更多的颜色过渡点，让渐变更平滑 */
   background: conic-gradient(
     from 0deg,
+    var(--genre-primary),
+    var(--genre-secondary),
+    var(--genre-accent),
+    var(--genre-secondary),
     var(--genre-primary),
     var(--genre-secondary),
     var(--genre-accent),
@@ -66,13 +106,12 @@
   z-index: -1;
   animation: rotateGlow var(--genre-animation-speed) linear infinite;
   pointer-events: none;
-  transition: all 1.5s cubic-bezier(0.4, 0, 0.2, 1);
   will-change: transform;
 }
 
 @keyframes rotateGlow {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
 }
 
 /* Background Dot Pattern */
@@ -168,12 +207,30 @@
 .clock-section {
   text-align: center;
   margin-bottom: 15px;
+  overflow: hidden;
+  max-height: 120px;
+  transition: max-height 0.25s ease, opacity 0.25s ease, margin 0.25s ease;
+  opacity: 1;
+}
+
+.clock-section.clock-hidden {
+  max-height: 0;
+  opacity: 0;
+  margin-bottom: 0;
+  pointer-events: none;
 }
 
 .clock-canvas {
   width: 100%;
   height: 80px;
   margin-bottom: 10px;
+  transition: opacity 0.2s ease;
+}
+
+.canvas-hide {
+  opacity: 0 !important;
+  width: 0 !important;
+  height: 0 !important;
 }
 
 @keyframes blink {
@@ -182,7 +239,7 @@
 }
 
 .date, .full-date {
-  color: #888;
+  color: #4caf50;
   font-size: 11px;
   margin-bottom: 4px;
   letter-spacing: 1px;
@@ -190,7 +247,7 @@
 
 .full-date {
   font-size: 9px;
-  color: #555;
+  color: #4caf50;
   margin-bottom: 8px;
 }
 
@@ -669,8 +726,18 @@ input {
 }
 
 .page-wrapper.light .container::after {
+  /* 应用同样的修复 */
+  width: 500vmax;
+  height: 500vmax;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
   background: conic-gradient(
     from 0deg,
+    rgba(255, 0, 234, 0.3),
+    rgba(0, 212, 255, 0.3),
+    rgba(138, 43, 226, 0.3),
+    rgba(0, 212, 255, 0.3),
     rgba(255, 0, 234, 0.3),
     rgba(0, 212, 255, 0.3),
     rgba(138, 43, 226, 0.3),
@@ -678,7 +745,7 @@ input {
     rgba(255, 0, 234, 0.3)
   );
   filter: blur(60px);
-  opacity: 0.7;
+  opacity: 0.8;  /* 从0.7提高到0.8 */
   animation: rotateGlow 15s linear infinite;
 }
 
@@ -815,16 +882,27 @@ input {
 .lyrics-drawer::before {
   content: "";
   position: absolute;
-  inset: -60px;
+  /* 使用极大的正方形，并增加模糊半径的补偿 */
+  width: 400vmax;
+  height: 400vmax;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
   background: conic-gradient(
     from 0deg,
     #ff00ea, #00d4ff, #8a2be2, #00d4ff, #ff00ea
   );
   filter: blur(30px);
   opacity: 0.25;
-  animation: rotateGlow 8s linear infinite;
+  animation: rotateGlowDrawer 8s linear infinite;
   pointer-events: none;
   z-index: 0;
+  will-change: transform;
+}
+
+@keyframes rotateGlowDrawer {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
 }
 
 .lyrics-drawer.open {
@@ -910,7 +988,9 @@ input {
   );
   opacity: 0.2;
   filter: blur(50px);
-  inset: -40px;
+  /* 使用极大的正方形 */
+  width: 400vmax;
+  height: 400vmax;
   border-radius: 0;
 }
 
@@ -1222,4 +1302,54 @@ input {
 
 .page-wrapper.dark .history-view .queue-item {
   border-bottom: 1px solid rgba(255,255,255,0.05);
+}
+
+/* ====== RANK HINT VIEW ====== */
+.rank-hint-view {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  gap: 16px;
+}
+
+.rank-hint-icon {
+  font-size: 48px;
+  color: #FFD700;
+  text-shadow: 0 0 20px rgba(255, 215, 0, 0.6);
+}
+
+.rank-hint-title {
+  font-size: 20px;
+  font-weight: bold;
+  letter-spacing: 3px;
+  font-family: monospace;
+  color: #fff;
+}
+
+.page-wrapper.light .rank-hint-title {
+  color: #000;
+}
+
+.rank-hint-desc {
+  font-size: 12px;
+  color: #888;
+  letter-spacing: 1px;
+}
+
+.rank-hint-btn {
+  margin-top: 10px;
+  padding: 10px 30px;
+  background: rgba(0, 212, 255, 0.15);
+  border: 1px solid rgba(0, 212, 255, 0.3);
+  border-radius: 20px;
+  color: #00d4ff;
+  font-size: 13px;
+  letter-spacing: 1px;
+}
+
+.rank-hint-btn:active {
+  background: rgba(0, 212, 255, 0.3);
+  transform: scale(0.98);
 }

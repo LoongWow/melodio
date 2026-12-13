@@ -31,13 +31,15 @@
       "ignore": [],
       "disablePlugins": [],
       "outputPath": ""
-    }
+    },
+    "urlCheck": false,
+    "checkSiteMap": false
   },
   "condition": {},
   "editorSetting": {
     "tabIndent": "auto",
     "tabSize": 2
   },
-  "appid": "wx458cd6016ff970bb",
+  "appid": "wx054d1c234855824e",
   "simulatorPluginLibVersion": {}
 }

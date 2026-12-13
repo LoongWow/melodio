@@ -17,6 +17,13 @@ Page({
     });
   },
 
+  // 跳转到排行榜
+  goToRank: function () {
+    wx.navigateTo({
+      url: '/pages/rank/rank'
+    });
+  },
+
   // 更新 Cookies 处理逻辑
   handleUpdateCookies: function () {
     wx.showModal({

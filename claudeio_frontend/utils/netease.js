@@ -1,51 +1,21 @@
 /**
  * utils/netease.js
- * NeteaseCloudMusicApi 封装层
+ * 音乐 API 封装层 - 适配 MS_Melodio 后端
  *
- * 使用说明：
- *   1. 开发阶段：USE_MOCK = true（默认），使用内置 mock 数据
- *   2. 部署阶段：USE_MOCK = false，将 BASE_URL 替换为你的代理地址
- *
- * 微信小程序要求：
- *   - 所有请求必须走 HTTPS
- *   - 域名必须在 MP 后台 → 开发管理 → 开发设置 → 服务器域名 中添加 request 合法域名
- *   - 建议架设一层 Node.js 代理（中转请求 + 注入 Cookie）
+ * 所有网易云音乐相关的 API 请求都通过 MS_Melodio 后端处理
  */
+
+const api = require('./api.js')
+const mockData = require('./mockData.js')
 
 // =====================  配置区  =====================
 const USE_MOCK = false  // 开发阶段设为 true；部署时改为 false
-const BASE_URL = 'http://localhost:8080/api/music'  // 真实代理地址，部署时填写
 // ====================  配置区结束  ====================
-
-const mockData = require('./mockData.js')
 
 // ====================  辅助函数  ====================
 
-/**
- * 统一请求封装
- */
-function request(url, data = {}, method = 'GET') {
-  return new Promise((resolve, reject) => {
-    wx.request({
-      url,
-      data,
-      method,
-      header: {
-        'Content-Type': 'application/json',
-        // Cookie: 代理层统一注入，无需在此处手动添加
-      },
-      success: res => {
-        if (res.statusCode === 200) {
-          resolve(res.data)
-        } else {
-          reject(new Error(`HTTP ${res.statusCode}: ${JSON.stringify(res.data)}`))
-        }
-      },
-      fail: err => {
-        reject(new Error(`请求失败: ${err.errMsg}`))
-      },
-    })
-  })
+function delay(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms))
 }
 
 // ====================  API 方法  ====================
@@ -62,8 +32,14 @@ async function searchSongs(keywords) {
     return mockData.getMockSearchResults(keywords)
   }
 
-  const res = await request(`${BASE_URL}/search?keywords=${encodeURIComponent(keywords)}&limit=20`)
-  return res.result?.songs || []
+  try {
+    const result = await api.searchSongs(keywords)
+    // MS_Melodio 返回格式: { songs: [...] }
+    return result.songs || []
+  } catch (error) {
+    console.error('[netease] 搜索歌曲失败:', error)
+    return []
+  }
 }
 
 /**
@@ -75,17 +51,22 @@ async function searchSongs(keywords) {
 async function getSongUrl(songId, userId) {
   if (USE_MOCK) {
     await delay(200)
-    // Mock URL：直接返回网易云的公开示例 URL
     return mockData.MOCK_AUDIO_URL
   }
 
-  const res = await request(`${BASE_URL}/play-url?songId=${songId}&userId=${userId}`)
-  const url = res.url
-  if (!url) {
-    console.warn(`[netease] 歌曲 ${songId} 无播放版权`)
+  try {
+    const result = await api.getPlayUrl(songId, userId)
+    // MS_Melodio 返回格式: { songId: xxx, url: "..." }
+    const url = result.url
+    if (!url) {
+      console.warn(`[netease] 歌曲 ${songId} 无播放版权`)
+      return null
+    }
+    return url
+  } catch (error) {
+    console.error('[netease] 获取播放链接失败:', error)
     return null
   }
-  return url
 }
 
 /**
@@ -94,18 +75,19 @@ async function getSongUrl(songId, userId) {
  * @returns {Promise<Object|Array>}
  */
 async function getSongDetail(ids) {
-  const idList = Array.isArray(ids) ? ids.join(',') : ids
-
   if (USE_MOCK) {
     await delay(150)
-    const songs = mockData.MOCK_SONGS.filter(s => s.id == idList || String(s.id) === String(idList))
+    const idList = Array.isArray(ids) ? ids : [ids]
+    const songs = mockData.MOCK_SONGS.filter(s => idList.includes(s.id))
     if (songs.length === 1) return songs[0]
     if (songs.length > 1) return songs
     return mockData.MOCK_SONGS[0]
   }
 
-  const res = await request(`${BASE_URL}/song/detail?ids=${idList}`)
-  return res.songs || res
+  // MS_Melodio 暂时不提供歌曲详情接口，需要从搜索结果中获取
+  // 这里返回一个空对象，实际使用时应该从搜索结果缓存中获取
+  console.warn('[netease] getSongDetail 暂未实现，建议从搜索结果中缓存歌曲信息')
+  return Array.isArray(ids) ? [] : {}
 }
 
 /**
@@ -116,13 +98,21 @@ async function getSongDetail(ids) {
 async function getLyric(songId) {
   if (USE_MOCK) {
     await delay(200)
-    // 目前 mock 只内置了晴天的歌词，其他返回空
     if (songId === 190137) return mockData.MOCK_LYRIC_QINGTIAN
     return '[00:00.00]该歌曲暂无歌词'
   }
 
-  const res = await request(`${BASE_URL}/o3ic?id=${songId}`)
-  return res.lrc?.o3ic || ''
+  try {
+    const result = await api.getLyric(songId)
+    // MS_Melodio 返回格式可能是 { lrc: { lyric: "..." } } 或直接字符串
+    if (typeof result === 'string') {
+      return result
+    }
+    return result.lrc?.lyric || result.lyric || '[00:00.00]该歌曲暂无歌词'
+  } catch (error) {
+    console.error('[netease] 获取歌词失败:', error)
+    return '[00:00.00]获取歌词失败'
+  }
 }
 
 /**
@@ -136,8 +126,21 @@ async function getUserPlaylist(uid) {
     return mockData.MOCK_PLAYLISTS
   }
 
-  const res = await request(`${BASE_URL}/user/playlist?uid=${uid}`)
-  return res.playlist || []
+  // MS_Melodio 暂时不提供歌单接口
+  // 可以通过播放历史来模拟
+  try {
+    const history = await api.getPlayHistory(uid)
+    // 将播放历史转换为歌单格式
+    return [{
+      id: 'history',
+      name: '播放历史',
+      trackCount: history.length,
+      tracks: history
+    }]
+  } catch (error) {
+    console.error('[netease] 获取歌单失败:', error)
+    return []
+  }
 }
 
 /**
@@ -152,8 +155,9 @@ async function getPlaylistDetail(playlistId) {
     return playlist || mockData.MOCK_PLAYLISTS[0]
   }
 
-  const res = await request(`${BASE_URL}/playlist/detail?id=${playlistId}`)
-  return res.result || res
+  // MS_Melodio 暂时不提供歌单详情接口
+  console.warn('[netease] getPlaylistDetail 暂未实现')
+  return {}
 }
 
 /**
@@ -168,10 +172,106 @@ async function getRecommendByMood(mood, scene) {
     return mockData.getMockRecommendByMood(mood, scene)
   }
 
-  // 真实场景：使用网易云 "每日推荐" 或 tag 歌单
-  // 这里简化为搜索 fallback
-  const kw = [mood, scene].filter(Boolean).join(' ')
-  return searchSongs(kw)
+  // 使用 AI 服务进行智能推荐
+  try {
+    const keywords = [mood, scene].filter(Boolean).join(' ')
+    const message = `推荐一些${keywords}的歌曲`
+
+    const result = await api.aiChat(message)
+
+    // AI 返回的歌曲列表
+    if (result.songs && result.songs.length > 0) {
+      return result.songs
+    }
+
+    // 如果 AI 没有返回歌曲，fallback 到搜索
+    return searchSongs(keywords)
+  } catch (error) {
+    console.error('[netease] 推荐失败:', error)
+    // Fallback 到搜索
+    const kw = [mood, scene].filter(Boolean).join(' ')
+    return searchSongs(kw)
+  }
+}
+
+/**
+ * 记录播放历史
+ * @param {Object} playData - 播放数据
+ * @returns {Promise<boolean>}
+ */
+async function recordPlayHistory(playData) {
+  if (USE_MOCK) {
+    await delay(100)
+    return true
+  }
+
+  try {
+    await api.recordPlayHistory(playData)
+    return true
+  } catch (error) {
+    console.error('[netease] 记录播放历史失败:', error)
+    return false
+  }
+}
+
+/**
+ * 获取播放历史
+ * @param {number} userId
+ * @returns {Promise<Array>}
+ */
+async function getPlayHistory(userId) {
+  if (USE_MOCK) {
+    await delay(200)
+    return []
+  }
+
+  try {
+    const history = await api.getPlayHistory(userId)
+    return history || []
+  } catch (error) {
+    console.error('[netease] 获取播放历史失败:', error)
+    return []
+  }
+}
+
+/**
+ * 清空播放历史
+ * @param {number} userId
+ * @returns {Promise<boolean>}
+ */
+async function clearPlayHistory(userId) {
+  if (USE_MOCK) {
+    await delay(100)
+    return true
+  }
+
+  try {
+    await api.clearPlayHistory(userId)
+    return true
+  } catch (error) {
+    console.error('[netease] 清空播放历史失败:', error)
+    return false
+  }
+}
+
+/**
+ * 获取用户偏好分析
+ * @param {number} userId
+ * @returns {Promise<Object>}
+ */
+async function getUserPreference(userId) {
+  if (USE_MOCK) {
+    await delay(200)
+    return { favoriteArtists: [], favoriteGenres: [] }
+  }
+
+  try {
+    const preference = await api.getUserPreference(userId)
+    return preference || {}
+  } catch (error) {
+    console.error('[netease] 获取用户偏好失败:', error)
+    return {}
+  }
 }
 
 // ====================  LRC 歌词解析  ====================
@@ -200,26 +300,20 @@ function parseLyric(lrcText) {
   return result
 }
 
-// ====================  辅助函数  ====================
-
-function delay(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms))
-}
-
 /**
- * 将网易云歌曲数据格式化为统一 Song 对象
+ * 将歌曲数据格式化为统一 Song 对象
  * @param {Object} raw - 原始歌曲数据
  * @returns {Object}
  */
 function normalizeSong(raw) {
   return {
     id: raw.id,
-    name: raw.name || '未知歌曲',
+    name: raw.name || raw.songName || '未知歌曲',
     artists: (raw.artists || raw.ar || []).map(a => ({ id: a.id, name: a.name })),
     album: raw.album || raw.al || { name: '未知专辑', picUrl: '' },
-    duration: raw.duration || 0,
+    duration: raw.duration || raw.dt || 0,
     fee: raw.fee || 0,  // 0=免费, 1=VIP, 4=版权限制
-    picUrl: (raw.album || raw.al || {}).picUrl || (raw.album || {}).pic_str || '',
+    picUrl: (raw.album || raw.al || {}).picUrl || (raw.album || {}).pic_str || raw.picUrl || '',
   }
 }
 
@@ -232,6 +326,10 @@ module.exports = {
   getUserPlaylist,
   getPlaylistDetail,
   getRecommendByMood,
+  recordPlayHistory,
+  getPlayHistory,
+  clearPlayHistory,
+  getUserPreference,
   parseLyric,
   normalizeSong,
 }
